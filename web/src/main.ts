@@ -3,6 +3,7 @@ import {installMapLayer} from './map-layer';
 import './mouse';
 import './audio';
 import {setSoftwareRendering} from './render-quality';
+import {selectRenderer} from './browser-graphics.mjs';
 import {initProfile} from './profile';
 import {restoreIdentity} from './identity';
 import {mesh} from './mesh';
@@ -41,9 +42,8 @@ retry.onclick=()=>location.reload();
 async function start(){
  bootTimer=setTimeout(()=>bootError('The renderer did not start within 90 seconds. Retry loading the game.'),90000);
  try{
-  const gpu=(navigator as Navigator&{gpu?:{requestAdapter():Promise<{info?:{isFallbackAdapter?:boolean}}|null>}}).gpu;
-  const adapter=await gpu?.requestAdapter();if(!adapter)throw new Error('WebGPU is unavailable. Enable hardware graphics or use a supported browser.');
-  setSoftwareRendering(Boolean(adapter.info?.isFallbackAdapter));await ready;
+  const renderer=await selectRenderer({available:['webgpu']});
+  setSoftwareRendering(renderer.software);await ready;
   const query=new URLSearchParams(location.search),join=new URLSearchParams(location.hash.slice(1)).has('join');
   const lat=Number(query.get('lat')),lon=Number(query.get('lon'));
   globalThis.paketArgs=!join&&query.has('lat')&&query.has('lon')&&Number.isFinite(lat)&&Math.abs(lat)<=85&&Number.isFinite(lon)&&Math.abs(lon)<=180?['--lat',String(lat),'--lon',String(lon)]:[];
