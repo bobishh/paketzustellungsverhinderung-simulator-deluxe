@@ -32,6 +32,26 @@ fn real_berlin_footbridges_keep_their_bridge_layer() {
 }
 
 #[test]
+fn roadworks_keep_physical_decks_without_admitting_unbuilt_routes() {
+    let raw = br#"{"elements":[
+      {"type":"way","id":1,"tags":{"highway":"construction","construction":"secondary",
+        "bridge":"yes","layer":"2"},
+        "geometry":[{"lat":52.48,"lon":13.39},{"lat":52.481,"lon":13.391}]},
+      {"type":"way","id":2,"tags":{"highway":"construction","construction":"secondary",
+        "bridge":"no"},
+        "geometry":[{"lat":52.48,"lon":13.39},{"lat":52.481,"lon":13.391}]},
+      {"type":"way","id":3,"tags":{"highway":"construction","construction":"footway",
+        "surface":"asphalt"},
+        "geometry":[{"lat":52.48,"lon":13.39},{"lat":52.481,"lon":13.391}]}
+    ]}"#;
+    let scene = parse_overpass(raw, origin()).unwrap();
+    assert_eq!(scene.streets.len(), 1);
+    assert_eq!(scene.streets[0].id, "way/1");
+    assert_eq!(scene.streets[0].bridge, Some(2));
+    assert!(scene.streets[0].motor_road);
+}
+
+#[test]
 fn known_point_projects_within_a_decimeter() {
     let point = project(
         LatLon {

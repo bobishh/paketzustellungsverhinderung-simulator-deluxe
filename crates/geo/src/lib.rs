@@ -190,6 +190,59 @@ pub fn neighboring_tiles(point: EastNorth, margin: f64) -> Vec<TileId> {
     tiles
 }
 
+fn motor_highway(highway: &str) -> bool {
+    matches!(
+        highway,
+        "motorway"
+            | "trunk"
+            | "primary"
+            | "secondary"
+            | "tertiary"
+            | "motorway_link"
+            | "trunk_link"
+            | "primary_link"
+            | "secondary_link"
+            | "tertiary_link"
+            | "residential"
+            | "unclassified"
+            | "living_street"
+            | "service"
+            | "road"
+    )
+}
+
+fn paved_surface(tags: &HashMap<String, String>) -> Option<Surface> {
+    match tags.get("surface").map(String::as_str) {
+        Some("asphalt" | "concrete" | "paved") => Some(Surface::Asphalt),
+        Some("paving_stones" | "sett" | "cobblestone" | "concrete:plates") => Some(Surface::Paving),
+        _ => None,
+    }
+}
+
+fn bridge_layer(tags: &HashMap<String, String>) -> Option<i8> {
+    tags.get("bridge")
+        .filter(|value| !matches!(value.as_str(), "no" | "false" | "0"))?;
+    Some(
+        tags.get("layer")
+            .and_then(|layer| layer.parse().ok())
+            .unwrap_or(1),
+    )
+}
+
+fn mapped_highway(tags: &HashMap<String, String>) -> Option<&str> {
+    match tags.get("highway")?.as_str() {
+        "construction" => {
+            // Keep existing physical decks and paved approaches through roadworks.
+            let underlying = tags.get("construction")?;
+            (motor_highway(underlying)
+                && (bridge_layer(tags).is_some() || paved_surface(tags).is_some()))
+            .then_some(underlying.as_str())
+        }
+        "platform" | "steps" | "proposed" | "raceway" => None,
+        highway => Some(highway),
+    }
+}
+
 pub fn parse_overpass(bytes: &[u8], origin: LatLon) -> Result<Scene, String> {
     let doc: Overpass = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
     let mut buildings = Vec::new();
@@ -243,16 +296,12 @@ pub fn parse_overpass(bytes: &[u8], origin: LatLon) -> Result<Scene, String> {
                 }
                 None => skipped += 1,
             }
-        } else if let Some(highway) = element.tags.get("highway")
-            && !matches!(
-                highway.as_str(),
-                "platform" | "steps" | "construction" | "proposed" | "raceway"
-            )
+        } else if let Some(highway) = mapped_highway(&element.tags)
             && !element.tags.get("area").is_some_and(|area| area == "yes")
         {
             let line = dedup(points);
             if line.len() >= 2 {
-                let (default_width, default_sidewalk) = match highway.as_str() {
+                let (default_width, default_sidewalk) = match highway {
                     "motorway" | "trunk" => (9.0, 0.0),
                     "primary" | "secondary" | "tertiary" => (8.0, 1.6),
                     "residential" | "unclassified" => (5.8, 1.3),
@@ -271,23 +320,32 @@ pub fn parse_overpass(bytes: &[u8], origin: LatLon) -> Result<Scene, String> {
                     Some("left") => [1.4, 0.0],
                     Some("right") => [0.0, 1.4],
                     Some("both" | "yes") => [1.4, 1.4],
-                    _ => [default_sidewalk; 2],
+                    _ => ["sidewalk:left", "sidewalk:right"].map(|side| {
+                        match element
+                            .tags
+                            .get(side)
+                            .or_else(|| element.tags.get("sidewalk:both"))
+                            .map(String::as_str)
+                        {
+                            Some("no" | "none" | "separate") => 0.0,
+                            Some("yes") => 1.4,
+                            _ => default_sidewalk,
+                        }
+                    }),
                 };
-                let surface = match element.tags.get("surface").map(String::as_str) {
-                    Some("asphalt" | "concrete" | "paved") => Surface::Asphalt,
-                    Some("paving_stones" | "sett" | "cobblestone" | "concrete:plates") => {
-                        Surface::Paving
+                let surface = paved_surface(&element.tags).unwrap_or_else(|| {
+                    match element.tags.get("surface").map(String::as_str) {
+                        Some(
+                            "gravel" | "fine_gravel" | "compacted" | "dirt" | "ground" | "sand"
+                            | "unpaved" | "grass",
+                        ) => Surface::Gravel,
+                        _ if matches!(highway, "path" | "track") => Surface::Gravel,
+                        _ if matches!(highway, "footway" | "pedestrian") => Surface::Paving,
+                        _ => Surface::Asphalt,
                     }
-                    Some(
-                        "gravel" | "fine_gravel" | "compacted" | "dirt" | "ground" | "sand"
-                        | "unpaved" | "grass",
-                    ) => Surface::Gravel,
-                    _ if matches!(highway.as_str(), "path" | "track") => Surface::Gravel,
-                    _ if matches!(highway.as_str(), "footway" | "pedestrian") => Surface::Paving,
-                    _ => Surface::Asphalt,
-                };
+                });
                 let spawnable = !matches!(
-                    highway.as_str(),
+                    highway,
                     "motorway" | "motorway_link" | "trunk" | "trunk_link" | "footway"
                 ) && !matches!(
                     element.tags.get("bicycle").map(String::as_str),
@@ -306,29 +364,13 @@ pub fn parse_overpass(bytes: &[u8], origin: LatLon) -> Result<Scene, String> {
                         .clamp(2.2, 6.0);
                     passage_ways.push((line.clone(), f64::from(width_m), height));
                 }
-                let motor_road = matches!(
-                    highway.as_str(),
-                    "motorway"
-                        | "trunk"
-                        | "primary"
-                        | "secondary"
-                        | "tertiary"
-                        | "motorway_link"
-                        | "trunk_link"
-                        | "primary_link"
-                        | "secondary_link"
-                        | "tertiary_link"
-                        | "residential"
-                        | "unclassified"
-                        | "living_street"
-                        | "service"
-                        | "road"
-                ) && !matches!(
-                    element.tags.get("motor_vehicle").map(String::as_str),
-                    Some("no")
-                );
+                let motor_road = motor_highway(highway)
+                    && !matches!(
+                        element.tags.get("motor_vehicle").map(String::as_str),
+                        Some("no")
+                    );
                 let public_approach = !element.tags.contains_key("bridge")
-                    && !matches!(highway.as_str(), "motorway" | "motorway_link")
+                    && !matches!(highway, "motorway" | "motorway_link")
                     && !matches!(
                         element
                             .tags
@@ -354,17 +396,7 @@ pub fn parse_overpass(bytes: &[u8], origin: LatLon) -> Result<Scene, String> {
                     surface,
                     spawnable,
                     motor_road,
-                    bridge: element
-                        .tags
-                        .get("bridge")
-                        .filter(|v| !matches!(v.as_str(), "no" | "false" | "0"))
-                        .map(|_| {
-                            element
-                                .tags
-                                .get("layer")
-                                .and_then(|v| v.parse::<i8>().ok())
-                                .unwrap_or(1)
-                        }),
+                    bridge: bridge_layer(&element.tags),
                 });
             }
         }

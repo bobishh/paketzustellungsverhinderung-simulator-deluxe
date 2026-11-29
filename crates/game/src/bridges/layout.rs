@@ -166,17 +166,65 @@ fn crossing(
     }
 }
 
+fn same_vehicle_deck(road: &Street, other: &Street) -> bool {
+    const TOLERANCE_SQUARED: f32 = 0.6 * 0.6;
+    let near = |a: EastNorth, b: EastNorth| xy(a).distance_squared(xy(b)) <= TOLERANCE_SQUARED;
+    let a = &road.centerline;
+    let b = &other.centerline;
+    let (a0, a1, b0, b1) = (a[0], a[a.len() - 1], b[0], b[b.len() - 1]);
+    if !(near(a0, b0) && near(a1, b1) || near(a0, b1) && near(a1, b0)) {
+        return false;
+    }
+    let follows = |line: &[EastNorth], centre: &[EastNorth]| {
+        line.iter().all(|&point| {
+            centre.windows(2).any(|segment| {
+                let start = xy(segment[0]);
+                let axis = xy(segment[1]) - start;
+                let offset = xy(point) - start;
+                let t = (offset.dot(axis) / axis.length_squared().max(1e-6)).clamp(0., 1.);
+                offset.distance_squared(axis * t) <= TOLERANCE_SQUARED
+            })
+        })
+    };
+    follows(a, b) && follows(b, a)
+}
+
+fn deck_priority(id: &str) -> (bool, &str) {
+    // The vector fallback uses synthetic IDs above the OSM way range.
+    let vector = id
+        .strip_prefix("way/")
+        .and_then(|id| id.parse::<u64>().ok())
+        .is_some_and(|id| id >= 1_000_000_000_000_000);
+    (vector, id)
+}
+
 pub(crate) fn resolve(streets: &[Street], outlines: &[Place]) -> Vec<Street> {
     let paths = streets
         .iter()
         .filter(|s| !s.motor_road && s.bridge.is_some())
         .collect::<Vec<_>>();
-    if paths.is_empty() && outlines.is_empty() {
+    let vehicle_decks = streets
+        .iter()
+        .filter(|street| {
+            street.motor_road && street.bridge.is_some() && street.centerline.len() >= 2
+        })
+        .collect::<Vec<_>>();
+    if paths.is_empty() && outlines.is_empty() && vehicle_decks.len() < 2 {
         return streets.to_vec();
     }
     let mut removed = HashSet::new();
     let mut result = Vec::new();
     for road in streets.iter().filter(|s| s.motor_road) {
+        if road.bridge.is_some()
+            && road.centerline.len() >= 2
+            && vehicle_decks.iter().any(|other| {
+                other.bridge == road.bridge
+                    && deck_priority(&other.id) < deck_priority(&road.id)
+                    && same_vehicle_deck(road, other)
+            })
+        {
+            continue;
+        }
         // OSM often inserts extra nodes in the road while mapping the side
         // paths from bank to bank. Match against whole nearly straight runs.
         let line = LineString::from_iter(road.centerline.iter().map(|p| (p.east, p.north)));
@@ -259,6 +307,68 @@ pub(crate) fn resolve(streets: &[Street], outlines: &[Place]) -> Vec<Street> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erkner_roadworks_keep_friedrichstrasse_one_driveable_bridge() {
+        let fixture = include_bytes!("../../../../fixtures/erkner-bridge.json");
+        let origin = paket_geo::LatLon {
+            lat: 52.425885,
+            lon: 13.750876,
+        };
+        let scene = paket_geo::parse_overpass(fixture, origin).unwrap();
+        let layout = resolve(&scene.streets, &scene.places);
+        let decks: Vec<_> = layout
+            .iter()
+            .filter(|street| street.bridge.is_some())
+            .collect();
+        assert_eq!(decks.len(), 1, "the two paths belong to Friedrichstraße");
+        let deck = decks[0];
+        assert_eq!(deck.id, "way/5057517");
+        assert!(deck.motor_road && deck.spawnable);
+        assert_eq!(deck.surface, paket_geo::Surface::Asphalt);
+        assert_eq!(deck.width_m, 8.);
+        assert!(deck.sidewalk_m.iter().all(|&width| width > 2.));
+        for approach in ["way/4068007", "way/5057518"] {
+            let approach = layout.iter().find(|street| street.id == approach).unwrap();
+            assert!(approach.motor_road && approach.bridge.is_none());
+            assert!(
+                deck.centerline
+                    .iter()
+                    .any(|point| approach.centerline.contains(point))
+            );
+        }
+    }
+
+    #[test]
+    fn raw_and_quantized_tiles_share_the_same_erkner_deck() {
+        let scene = paket_geo::parse_overpass(
+            include_bytes!("../../../../fixtures/erkner-bridge.json"),
+            paket_geo::LatLon {
+                lat: 52.425885,
+                lon: 13.750876,
+            },
+        )
+        .unwrap();
+        let mut streets = scene.streets;
+        let mut fallback = streets
+            .iter()
+            .find(|street| street.id == "way/5057517")
+            .unwrap()
+            .clone();
+        fallback.id = "way/1144463108001010".into();
+        fallback.centerline.reverse();
+        for point in &mut fallback.centerline {
+            point.east += 0.17;
+        }
+        streets.push(fallback);
+        let layout = resolve(&streets, &scene.places);
+        let decks = layout
+            .iter()
+            .filter(|street| street.bridge.is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(decks.len(), 1);
+        assert_eq!(decks[0].id, "way/5057517");
+    }
 
     #[test]
     fn humboldtstrasse_has_one_road_deck_wide_enough_for_both_sidewalks() {
