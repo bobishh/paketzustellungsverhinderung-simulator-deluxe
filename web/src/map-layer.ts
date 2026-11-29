@@ -1,7 +1,7 @@
 import type {Map as VectorMap} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
-type Viewport = {x: number; y: number; width: number; height: number; lat: number; lon: number; zoom: number};
+type Viewport = {x: number; y: number; width: number; height: number; lat: number; lon: number; zoom: number; preview?: boolean};
 const style = 'https://tiles.openfreemap.org/styles/fiord';
 
 export function installMapLayer(setVector: (active: boolean) => void) {
@@ -21,6 +21,7 @@ export function installMapLayer(setVector: (active: boolean) => void) {
     generation++;
     clearTimeout(timeout);
     delete layer.dataset.ready;
+    delete layer.dataset.preview;
     map?.remove();
     map = undefined;
     positioned = undefined;
@@ -39,6 +40,7 @@ export function installMapLayer(setVector: (active: boolean) => void) {
       // Bevy uses 256-pixel tiles and MapLibre uses a 512-pixel tile grid.
       map?.jumpTo({center: [view.lon, view.lat], zoom: view.zoom - 1});
     }
+    layer.toggleAttribute('data-preview', Boolean(view.preview));
     positioned = view;
   }
 
@@ -81,7 +83,6 @@ export function installMapLayer(setVector: (active: boolean) => void) {
     if (!viewport) {
       remove();
       attempted = false;
-      setVector(false);
     } else if (!attempted) {
       void open();
     } else if (map) {

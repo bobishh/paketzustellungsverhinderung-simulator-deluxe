@@ -29,6 +29,14 @@ use paket_session::{Discovery, invite_origin};
 use crate::{Mode, RideStart, SessionResult, actors::Role, connect_session, start_ride};
 
 const TILE: f64 = 256.0;
+pub(crate) const MAP_BACKGROUND: Color = Color::srgb(0.17, 0.24, 0.23);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Basemap {
+    Pending,
+    Raster,
+    Vector,
+}
 const TOOLBAR: f32 = 42.;
 const SIDEBAR: f32 = 320.;
 const RIDE_SLOTS: usize = 4;
@@ -132,7 +140,7 @@ type TileResult = (Tile, Option<Image>);
 pub struct Map {
     center: DVec2,
     zoom: u8,
-    raster_map: bool,
+    basemap: Basemap,
     cache: PathBuf,
     active: HashMap<(i32, i32), Entity>,
     images: HashMap<Tile, Handle<Image>>,
@@ -172,7 +180,11 @@ impl Map {
         Self {
             center: project(center, zoom),
             zoom,
-            raster_map: true,
+            basemap: if cfg!(target_arch = "wasm32") {
+                Basemap::Pending
+            } else {
+                Basemap::Raster
+            },
             cached_map: Arc::new(cached::CachedMap::read(&cache.with_file_name("osm"))),
             cache,
             active: HashMap::new(),
@@ -335,7 +347,7 @@ pub fn setup(mut commands: Commands) {
                             overflow: Overflow::clip(),
                             ..default()
                         },
-                        BackgroundColor(Color::srgb(0.17, 0.24, 0.23)),
+                        BackgroundColor(MAP_BACKGROUND),
                     ))
                     .with_children(|viewport| {
                         viewport.spawn((
@@ -828,8 +840,8 @@ pub fn input(
     for command in external {
         match command["action"].as_str() {
             Some("retry-map") => map.failed.clear(),
-            Some("vector-map") => map.raster_map = false,
-            Some("raster-map") => map.raster_map = true,
+            Some("vector-map") => map.basemap = Basemap::Vector,
+            Some("raster-map") => map.basemap = Basemap::Raster,
             Some("select") => {
                 if let (Some(lat), Some(lon)) = (command["lat"].as_f64(), command["lon"].as_f64()) {
                     if lat.is_finite() && lon.is_finite() && lat.abs() <= 85. && lon.abs() <= 180. {
@@ -1128,6 +1140,9 @@ pub fn tiles(
     #[cfg(target_arch = "wasm32")]
     {
         let visible = !ui.welcome_open();
+        if !visible {
+            map.basemap = Basemap::Pending;
+        }
         let offset = Vec2::new(0., crate::game_ui::header_height(window.width()));
         let view =
             (visible && size.x > 0. && size.y > 0.).then_some((offset, size, map.center, map.zoom));
@@ -1144,25 +1159,27 @@ pub fn tiles(
             );
         }
     }
-    let fill = if map.raster_map {
-        Color::srgb(0.17, 0.24, 0.23)
-    } else {
+    let fill = if map.basemap == Basemap::Vector {
         Color::NONE
+    } else {
+        MAP_BACKGROUND
     };
     if background.0 != fill {
         background.0 = fill;
         *loading = None;
     }
-    if !map.raster_map {
+    if map.basemap != Basemap::Raster {
         for (_, entity) in map.active.drain() {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
-        let state = (viewport, true, false, false);
+        let ready = map.basemap == Basemap::Vector;
+        let state = (viewport, ready, !ready, false);
         if *loading != Some(state) {
             *loading = Some(state);
             crate::platform::ui_event(
                 "paket-map-loading",
-                r#"{"ready":true,"pending":false,"failed":false,"vector":true}"#,
+                &serde_json::json!({"ready":ready,"pending":!ready,"failed":false,"vector":ready})
+                    .to_string(),
             );
         }
         return;

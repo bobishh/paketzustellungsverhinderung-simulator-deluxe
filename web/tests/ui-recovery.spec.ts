@@ -54,20 +54,17 @@ test('Given an active shift, the route and instructions stay visible and a groun
   const target=routes.reduce((best:any,route:any)=>route.distance>best.distance?route:best);
   await clickUi(page, `Route stop ${target.index+1}`);
   await expect.poll(async () => (await fact(page, 'paket-hud'))?.selected).toBe(target.index);
-  // Step back from the parked van so the marker has an unobstructed place on the road.
-  const origin=(await fact(page,'paket-radar')).position;
-  await page.keyboard.down('s');
-  try {await expect.poll(async()=>{
-    const at=(await fact(page,'paket-radar')).position;
-    return Math.hypot(at[0]-origin[0],at[1]-origin[1]);
-  }).toBeGreaterThan(3);} finally {await page.keyboard.up('s');}
-
-  await expect.poll(async () => await fact(page, 'paket-navigation')).toMatchObject({visible:true});
-  const marker=await fact(page,'paket-navigation');
+  await expect.poll(async () => (await fact(page, 'paket-ui-regions'))?.texts.some((t:any) => t.text.includes('Get the parcel'))).toBe(true);
+  await page.keyboard.press('e');
+  await expect.poll(async () => (await fact(page, 'paket-hud'))?.routes[target.index]?.state).toBe('carrying');
+  await expect.poll(async () => {
+    const marker = await fact(page, 'paket-navigation');
+    return marker?.visible && Math.hypot(marker.target[0] - target.point[0], marker.target[2] - target.point[1]);
+  }).toBe(0);
+  const marker=await fact(page, 'paket-navigation');
   const dx=marker.target[0]-marker.position[0],dz=marker.target[2]-marker.position[2];
   expect((dx*marker.direction[0]+dz*marker.direction[2])/Math.hypot(dx,dz)).toBeGreaterThan(0.999);
 
-  await expect.poll(async () => (await fact(page, 'paket-ui-regions'))?.texts.some((t:any) => t.text.includes('Get the parcel'))).toBe(true);
   await page.screenshot({path:test.info().outputPath('route-instructions-and-ground-arrow.png')});
   await clickUi(page, 'Settings');
   await expect.poll(async () => (await fact(page, 'paket-navigation'))?.visible).toBe(false);
