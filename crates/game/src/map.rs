@@ -180,7 +180,7 @@ impl Map {
         Self {
             center: project(center, zoom),
             zoom,
-            basemap: if cfg!(target_arch = "wasm32") {
+            basemap: if cfg!(all(target_arch = "wasm32", not(feature = "webgl2"))) {
                 Basemap::Pending
             } else {
                 Basemap::Raster
@@ -1117,7 +1117,7 @@ pub(crate) fn location_name(point: LatLon) -> String {
 
 pub fn tiles(
     mut loading: Local<Option<(Entity, bool, bool, bool)>>,
-    #[cfg(target_arch = "wasm32")] mut browser_viewport: Local<
+    #[cfg(all(target_arch = "wasm32", not(feature = "webgl2")))] mut browser_viewport: Local<
         Option<(Entity, Option<(Vec2, Vec2, DVec2, u8)>)>,
     >,
     #[cfg(target_arch = "wasm32")] ui: Res<crate::game_ui::Ui>,
@@ -1138,6 +1138,10 @@ pub fn tiles(
     };
     let size = viewport_size(window);
     #[cfg(target_arch = "wasm32")]
+    if cfg!(feature = "webgl2") && ui.welcome_open() {
+        return;
+    }
+    #[cfg(all(target_arch = "wasm32", not(feature = "webgl2")))]
     {
         let visible = !ui.welcome_open();
         if !visible {

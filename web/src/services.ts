@@ -70,5 +70,5 @@ export function initServices(ready:Promise<unknown>){
  for(const name of ['paket-session','paket-members','paket-profile','paket-identity'])window.addEventListener(name,((e:CustomEvent<unknown>)=>{publish(name,e.detail);if(name==='paket-session')invitation=(e.detail as{link?:string}|null)?.link??'';})as EventListener);
  // The capability bridge never renders game widgets or takes over an existing tab.
  window.addEventListener('paket-service',((event:CustomEvent<{kind:string}>)=>{if(event.detail.kind==='copy-invite'&&invitation)void navigator.clipboard.writeText(invitation).catch(e=>paketNotify(message(e)));})as EventListener);
- globalThis.paketMesh=mesh;
+ globalThis.paketMesh={...mesh,async connect(...args){await ready;return mesh.connect(...args);}};
 }

@@ -40,10 +40,13 @@ test('Bevy panels open in the real game and return to the same shift',async({pag
  await page.screenshot({path:test.info().outputPath('bevy-shift-hud.png')});
 });
 test('technical bootstrap centres progress and leaves a retry after renderer failure',async({page})=>{
- await page.addInitScript(()=>{Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>null}});});
+ await page.addInitScript(()=>{
+  Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>null}});
+  HTMLCanvasElement.prototype.getContext=()=>null;
+ });
  await page.goto('/');
  await expect(page.locator('#bootstrap')).toBeVisible();
- await expect(page.locator('#boot-status')).toContainText('WebGPU is unavailable');
+ await expect(page.locator('#boot-status')).toContainText('WebGPU or WebGL 2');
  await expect(page.locator('#boot-retry')).toBeVisible();
  const box=await page.locator('#bootstrap .spinner').boundingBox();
  expect(box).not.toBeNull();expect(Math.abs(box!.x+box!.width/2-page.viewportSize()!.width/2)).toBeLessThan(2);

@@ -15,7 +15,9 @@ neighbourhood, including your own.
 
 ## Start your first shift
 
-Open the game in a desktop browser with WebGPU. Select **Play**, choose a
+Open the game in a desktop browser with WebGPU or WebGL 2. If WebGPU is
+unavailable, the game starts with WebGL 2. You can also use `?renderer=webgl2`
+to select it directly. Select **Play**, choose a
 neighbourhood and select **Start shift**. Move with **WASD**, use **V** to enter
 or leave the van and press **E** beside it to collect the selected parcel.
 The HUD shows what to do next. Use **M** for the route map and **F1** for
@@ -23,7 +25,8 @@ settings and controls.
 
 To play together, start a shift and use **Share mesh** to copy the invitation
 once it is ready. Your friends can paste it into the neighbourhood picker
-while the host is online.
+while the host is online. Sign-in, saved career profiles and shared shifts
+require browser support for Ed25519. Solo shifts can start without it.
 
 ## Build locally
 
@@ -74,5 +77,6 @@ prepare the starter caches with `scripts/cache-cities.py` and
 [native distribution notes](docs/steam.md) and
 [optional analytics configuration](docs/analytics.md).
 
-Map data © OpenStreetMap contributors. The browser picker uses OpenFreeMap,
-and terrain heights come from Mapzen. See [third-party credits](THIRD_PARTY.md).
+Map data © OpenStreetMap contributors. The WebGPU picker uses OpenFreeMap
+with a raster fallback. The WebGL 2 picker uses OpenStreetMap raster tiles.
+Terrain heights come from Mapzen. See [third-party credits](THIRD_PARTY.md).

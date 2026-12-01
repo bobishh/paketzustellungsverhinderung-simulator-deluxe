@@ -86,8 +86,10 @@ fn main() {
                     canvas: Some("#game".into()),
                     #[cfg(target_arch = "wasm32")]
                     fit_canvas_to_parent: true,
-                    #[cfg(target_arch = "wasm32")]
+                    #[cfg(all(target_arch = "wasm32", not(feature = "webgl2")))]
                     composite_alpha_mode: bevy::window::CompositeAlphaMode::PreMultiplied,
+                    #[cfg(all(target_arch = "wasm32", feature = "webgl2"))]
+                    composite_alpha_mode: bevy::window::CompositeAlphaMode::Opaque,
                     #[cfg(not(target_arch = "wasm32"))]
                     resize_constraints: bevy::window::WindowResizeConstraints {
                         min_width: 800.0,

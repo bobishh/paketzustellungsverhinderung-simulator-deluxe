@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Set RUSTC/CARGO_HOME only if using a separate writable toolchain cache.
-cargo build --locked -p paket-game --profile web-release --target wasm32-unknown-unknown
-mkdir -p web/public/game web/public/mesh web/public/assets/fonts web/public/assets/street web/public/osm
-wasm-bindgen --target web --remove-name-section --remove-producers-section --out-dir web/public/game --out-name paket_game "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web-release/paket-game.wasm"
+# Each renderer needs its own Bevy shader bindings.
+for renderer in webgpu webgl2; do
+    directory=game
+    if [[ "$renderer" == webgl2 ]]; then directory=game-gl; fi
+    "${CARGO:-cargo}" build --locked -p paket-game --profile web-release --target wasm32-unknown-unknown --features "$renderer"
+    "${WASM_BINDGEN:-wasm-bindgen}" --target web --remove-name-section --remove-producers-section \
+        --out-dir "web/public/$directory" --out-name paket_game \
+        "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web-release/paket-game.wasm"
+done
+mkdir -p web/public/mesh web/public/assets/fonts web/public/assets/street web/public/osm
 cp assets/fonts/FiraMono-Medium.ttf assets/fonts/FiraMono-LICENSE web/public/assets/fonts/
 cp assets/fonts/NotoSansJP-Variable.ttf assets/fonts/NotoSansJP-LICENSE web/public/assets/fonts/
 cp assets/street/*.glb web/public/assets/street/
